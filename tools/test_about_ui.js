@@ -302,7 +302,7 @@ async function main() {
 
   // Fallback modal when no terminal emulator is found (launched: false, command: ...).
   document.body.childNodes = [];
-  uninstallReply = { success: false, launched: false, command: "curl -fsSL https://raw.githubusercontent.com/swwayps/luatools-moon/main/uninstall.sh | bash" };
+  uninstallReply = { success: false, launched: false, command: "curl -fsSL https://raw.githubusercontent.com/anmol210202/luatools-moon/main/uninstall.sh | bash" };
   uninstallBtn.click();
   confirmCalls[confirmCalls.length - 1].onConfirm();
   await tick(); await tick();

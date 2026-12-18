@@ -203,10 +203,10 @@ if beta_ready then
     return { get = function() return { status = status, body = body }, nil end }
   end
   local component = {
-    repo = "swwayps/lumen", beta_path = "dist/lumen-linux.zip",
+    repo = "anmol210202/lumen", beta_path = "dist/lumen-linux.zip",
   }
   check("beta contents API URL", about.beta_api_url(component) ==
-    "https://api.github.com/repos/swwayps/lumen/contents/dist/lumen-linux.zip?ref=beta")
+    "https://api.github.com/repos/anmol210202/lumen/contents/dist/lumen-linux.zip?ref=beta")
   local info = about.parse_beta_info(
     '{"sha":"0123456789abcdef","size":2733136,' ..
     '"download_url":"https://raw.example/lumen-linux.zip"}')
@@ -284,11 +284,11 @@ if has_async_probe then
         .. '"lumen":{"tag":"v2.8","id":1}}'
     end,
   })
-  check("boot probe starts release and mirror requests concurrently",
-    probe ~= nil and started == 4)
+  check("boot probe starts release requests only (no upstream mirror)",
+    probe ~= nil and started == 3)
   local pending = about.poll_update_probe(probe)
   check("first boot probe poll is pending and non-blocking",
-    pending and pending.pending == true and first_poll_started == 4)
+    pending and pending.pending == true and first_poll_started == 3)
   local complete = about.poll_update_probe(probe)
   check("boot probe detects an available component update",
     complete and complete.pending == false and complete.available == true)
@@ -335,9 +335,13 @@ do
 end
 
 do
-  -- GitHub can be down while the commit-pinned release mirror stays healthy.
+  -- GitHub down: fork-owned components must not fall back to upstream's
+  -- jsDelivr manifest, which only carries swwayps builds. Every latest stays
+  -- empty/unknown instead of offering the unpatched stack.
+  local mirror_requested = false
   local http = { get = function(url)
     if url:find("cdn.jsdelivr.net", 1, true) then
+      mirror_requested = true
       return { status = 200, body = mirror_body }, nil
     end
     return nil, "github down"
@@ -351,12 +355,32 @@ do
   })
   local by = {}
   for _, c in ipairs(res.components) do by[c.key] = c end
-  check("gv GitHub-down uses mirrored slsteam release",
-    by.slsteam_moon.latest == "v2.9" and by.slsteam_moon.state == "update")
-  check("gv GitHub-down uses mirrored plugin release",
-    by.plugin.latest == "v2.9" and by.plugin.state == "update")
-  check("gv GitHub-down uses mirrored Lumen release",
-    by.lumen.latest == "v2.9" and by.lumen.state == "update")
+  check("gv GitHub-down never requests upstream mirror", not mirror_requested)
+  check("gv GitHub-down slsteam unknown (no upstream fallback)",
+    by.slsteam_moon.latest == "" and by.slsteam_moon.state == "unknown")
+  check("gv GitHub-down plugin unknown (no upstream fallback)",
+    by.plugin.latest == "" and by.plugin.state == "unknown")
+  check("gv GitHub-down Lumen unknown (no upstream fallback)",
+    by.lumen.latest == "" and by.lumen.state == "unknown")
+end
+
+do
+  -- Components resolve from the fork repos and never from swwayps.
+  local checked = {}
+  for _, c in ipairs(about.COMPONENTS) do
+    checked[c.key] = c.repo
+    check("component " .. c.key .. " resolves from fork repo",
+      c.repo:match("^anmol210202/") ~= nil and c.mirror == false)
+  end
+  check("component slsteam repo", checked.slsteam_moon == "anmol210202/slsteam-moon")
+  check("component plugin repo", checked.plugin == "anmol210202/luatools-moon")
+  check("component lumen repo", checked.lumen == "anmol210202/lumen")
+  check("installer one-liner points at fork",
+    about.INSTALL_URL ==
+      "https://raw.githubusercontent.com/anmol210202/luatools-moon/main/install.sh")
+  check("uninstaller one-liner points at fork",
+    about.UNINSTALL_URL ==
+      "https://raw.githubusercontent.com/anmol210202/luatools-moon/main/uninstall.sh")
 end
 
 do
@@ -372,7 +396,7 @@ do
   end
   local http = { get = function(url)
     if url:find("/contents/", 1, true) then
-      if url:find("/swwayps/lumen/", 1, true) then
+      if url:find("/anmol210202/lumen/", 1, true) then
         return { status = 200, body =
           '{"sha":"beta-lumen-sha","size":200,"download_url":"https://raw/beta"}' }
       end

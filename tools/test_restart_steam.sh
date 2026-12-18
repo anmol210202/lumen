@@ -145,6 +145,15 @@ run_restart() {
     bash "$RESTART_SH"
 }
 
+wait_for_event() {
+  local pattern="$1" _
+  for _ in $(seq 1 100); do
+    grep -q "$pattern" "$EVENTS" && return 0
+    sleep 0.05
+  done
+  return 1
+}
+
 run_restart clean 1
 grep -q '^pkill -TERM -x steam$' "$EVENTS" || {
   echo "FAIL: clean restart did not request TERM first" >&2
@@ -158,7 +167,7 @@ grep -q ' clean$' "$TMP/home/.local/state/slsteam-moon/restart.log" || {
   echo "FAIL: clean restart outcome was not recorded" >&2
   exit 1
 }
-grep -q '^launcher$' "$EVENTS" || {
+wait_for_event '^launcher$' || {
   echo "FAIL: clean restart did not relaunch through the wrapper" >&2
   exit 1
 }
@@ -175,7 +184,7 @@ grep -q '^pkill -KILL -x steam$' "$EVENTS" || {
   echo "FAIL: Shutdown observation with a live Steam process did not escalate" >&2
   exit 1
 }
-grep -q '^launcher$' "$EVENTS" || {
+wait_for_event '^launcher$' || {
   echo "FAIL: stuck-clean restart did not relaunch after escalation" >&2
   exit 1
 }

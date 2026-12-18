@@ -25,21 +25,28 @@ local about = {}
 -- field the installer writes; `repo` is the GitHub owner/name for the API;
 -- `asset_pat` is a Lua pattern matching the release asset filename (so we can
 -- read THAT asset's fingerprint, not just the tag).
+--
+-- All three are fork-owned: this community build publishes its own releases
+-- under anmol210202. `mirror = false` means the update check must never fall
+-- back to upstream's jsDelivr manifest, which only carries swwayps builds and
+-- would silently offer the unpatched stack (the exact bug this fork fixes).
 about.COMPONENTS = {
-  { key = "slsteam_moon", name = "slsteam-moon",    repo = "swwayps/slsteam-moon",
-    mirror_key = "slsteam-moon",
+  { key = "slsteam_moon", name = "slsteam-moon",    repo = "anmol210202/slsteam-moon",
+    mirror = false,
     asset_pat = "^slsteam%-moon%-linux%-.*%-lumen%.zip$",
     beta_path = "dist/slsteam-moon-linux.zip" },
-  { key = "plugin",       name = "LuaTools plugin", repo = "swwayps/luatools-moon",
-    mirror_key = "plugin",
+  { key = "plugin",       name = "LuaTools plugin", repo = "anmol210202/luatools-moon",
+    mirror = false,
     asset_pat = "^luatools%-linux%.zip$",
     beta_path = "dist/luatools-linux.zip" },
-  { key = "lumen",        name = "Lumen",           repo = "swwayps/lumen",
-    mirror_key = "lumen",
+  { key = "lumen",        name = "Lumen",           repo = "anmol210202/lumen",
+    mirror = false,
     asset_pat = "^lumen%-linux%.zip$",
     beta_path = "dist/lumen-linux.zip" },
 }
 
+-- Kept for the pure parser tests and any older callers. Fork-owned components
+-- above set `mirror = false`, so this URL is not used for update resolution.
 about.MIRROR_MANIFEST_URL =
   "https://cdn.jsdelivr.net/gh/swwayps/jsdelivr@main/manifest.json"
 
@@ -53,13 +60,14 @@ about.OPTIONAL_COMPONENTS = {
 }
 
 -- The public one-liner the Update All button runs in a terminal. Raw-branch URL
--- (not a release asset) so installer fixes go live without a rebuild.
+-- (not a release asset) so installer fixes go live without a rebuild. Points at
+-- the fork so updating never replaces the patched stack with upstream builds.
 about.INSTALL_URL =
-  "https://raw.githubusercontent.com/swwayps/luatools-moon/main/install.sh"
+  "https://raw.githubusercontent.com/anmol210202/luatools-moon/main/install.sh"
 
 -- The public one-liner the Uninstall button runs in a terminal.
 about.UNINSTALL_URL =
-  "https://raw.githubusercontent.com/swwayps/luatools-moon/main/uninstall.sh"
+  "https://raw.githubusercontent.com/anmol210202/luatools-moon/main/uninstall.sh"
 
 -- Where the installer stamps the installed release tags.
 function about.versions_path()
@@ -386,6 +394,9 @@ function about.get_versions(opts)
   local function stable_info(component)
     local latest = about.fetch_latest_info(component, http_mod)
     if latest and latest.id ~= nil then return latest end
+    -- Fork-owned components never consult upstream's mirror: it only lists
+    -- swwayps releases, so a fallback would report the unpatched stack.
+    if component.mirror == false then return latest end
     if not mirror_fetched then
       mirror_manifest = about.fetch_mirror_manifest(http_mod)
       mirror_fetched = true
@@ -476,7 +487,15 @@ function about.new_update_probe(opts)
     local ok, handle = pcall(http_mod.start, url, request_opts)
     return { handle = ok and handle or nil, done = not (ok and handle) }
   end
-  probe.mirror = start(about.MIRROR_MANIFEST_URL)
+  -- Only start the upstream mirror when a component still asks for it. All
+  -- fork-owned components set mirror=false, so the probe makes exactly one
+  -- release request per component and never touches swwayps' manifest.
+  local mirror_needed = false
+  for _, component in ipairs(about.COMPONENTS) do
+    if component.mirror ~= false then mirror_needed = true; break end
+  end
+  probe.mirror = mirror_needed and start(about.MIRROR_MANIFEST_URL)
+    or { done = true }
   for _, component in ipairs(about.COMPONENTS) do
     if include_plugin or component.key ~= "plugin" then
       probe.tasks[#probe.tasks + 1] = {
@@ -525,7 +544,8 @@ function about.poll_update_probe(probe)
     local beta_response = task.beta.response
     local stable_latest = stable_response and stable_response.status == 200
       and about.parse_latest_info(stable_response.body, task.component.asset_pat) or nil
-    if not stable_latest or stable_latest.id == nil then
+    if (not stable_latest or stable_latest.id == nil)
+        and task.component.mirror ~= false then
       stable_latest = about.mirror_info(mirror_manifest,
         task.component.mirror_key or task.component.key) or stable_latest
     end
